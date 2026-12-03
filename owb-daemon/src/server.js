@@ -53,8 +53,11 @@ const EVENTS_LOG_ENABLED =
 const LOG_KEEP_DAYS = envInt("OWB_LOG_KEEP_DAYS", 14);      // 0 = 不清理
 const LOG_MAX_FILE_BYTES = envInt("OWB_LOG_MAX_FILE_MB", 64) * 1024 * 1024;
 const PING_INTERVAL_S = 20;
-// hello.payload.client 须为此值（协议族识别，见 handleExtension 注释）
-const EXTENSION_CLIENT = "open-web-bridge-extension";
+// hello.payload.client 允许官方 Chrome 扩展与 Camoufox 原生反检测桥
+const ALLOWED_CLIENTS = new Set([
+  "open-web-bridge-extension",
+  "open-web-bridge-camoufox",
+]);
 // 大 tool_result（响应体/截图 base64）走 JSON 文本帧，默认 1MiB 会掐断连接
 const MAX_PAYLOAD = 64 * 1024 * 1024;
 
@@ -333,7 +336,7 @@ export class Bridge {
       // 协议族识别（非鉴权）：同机碰巧同端口的其他桥扩展（如 kimi-webbridge）
       // 会误连并触发单扩展顶替；client 标识不符直接拒，防误连不防恶意。
       const client = (hello.payload || {}).client;
-      if (client !== EXTENSION_CLIENT) {
+      if (!ALLOWED_CLIENTS.has(client)) {
         ws.close(4400, `unknown client: ${JSON.stringify(client)}`);
         return;
       }

@@ -67,6 +67,12 @@ Two deployment shapes:
   relay (Cloudflare Workers + Durable Objects, paired by token), so a **remote**
   agent can drive your browser without exposing any port on your machine. Off by
   default; enabling it does not change local mode. [Jump to setup ↓](#relay-mode-remote-control-optional)
+- **Camoufox anti-detect mode** (built-in in this fork) — drives [Camoufox](https://github.com/daijro/camoufox)
+  via its native C++-patched Juggler channel (`owb-cfx` / `owb --cfx` on isolated port `43918`,
+  side-by-side with Chrome on `43917`), with **zero DOM attribute mutations**, **zero `window` globals**,
+  persistent Persona profiles, residential SOCKS5 + GeoIP alignment, and cross-platform installers
+  for **macOS**, **Linux (`x86_64`/`arm64`, auto-Xvfb)**, and **Windows (`x86_64`)**.
+  See [`owb-camoufox/README.md`](owb-camoufox/README.md) for quickstart.
 
 ## What it can do
 

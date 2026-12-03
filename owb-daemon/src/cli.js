@@ -33,8 +33,15 @@ import { fileURLToPath } from "node:url";
 
 import { isMainModule } from "./ismain.js";
 import { HOST, PORT } from "./server.js";
+import {
+  DEFAULT_CAMOUFOX_PORT,
+  camoufoxWorkDir,
+  cmdCamoufox,
+} from "./camoufox.js";
 
-const CTL_URL = `ws://${HOST}:${PORT}/ctl`;
+function ctlUrlFor(port) {
+  return `ws://${HOST}:${port}/ctl`;
+}
 const CALL_TIMEOUT_S = 120; // ctl 侧上限 300；重活（截图/慢站导航）用 --timeout 调大
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -309,7 +316,9 @@ const RENAMED = new Map([
 // ---------------------------------------------------------------------------
 
 class CtlClient {
-  constructor() {
+  constructor(port = PORT) {
+    this.port = port;
+    this.url = ctlUrlFor(port);
     this.ws = null;
     this.pending = new Map();
     this.counter = 0;
@@ -318,7 +327,7 @@ class CtlClient {
   _ensure() {
     if (this.ws !== null) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const ws = new WebSocket(CTL_URL, { maxPayload: 64 * 1024 * 1024 });
+      const ws = new WebSocket(this.url, { maxPayload: 64 * 1024 * 1024 });
       ws.once("open", () => {
         this.ws = ws;
         ws.on("message", (data) => {
@@ -374,18 +383,31 @@ class CtlClient {
 // daemon 自动拉起：连不上 → spawn 分离子进程 → 等端口就绪
 // ---------------------------------------------------------------------------
 
-async function autostartDaemon() {
+async function autostartDaemon(port = PORT, workDir = "") {
+  const url = ctlUrlFor(port);
+  const upAlready = await new Promise((resolve) => {
+    const ws = new WebSocket(url);
+    ws.once("open", () => { ws.close(); resolve(true); });
+    ws.once("error", () => resolve(false));
+  });
+  if (upAlready) return true;
+
   const serverPath = path.join(__dirname, "server.js");
-  process.stderr.write(`[owb] daemon not running, starting it (${CTL_URL})…\n`);
+  process.stderr.write(`[owb] daemon not running, starting it (${url})…\n`);
+  const env = { ...process.env, OWB_PORT: String(port) };
+  if (workDir && !process.env.OWB_WORK_DIR) {
+    env.OWB_WORK_DIR = workDir;
+  }
   spawn(process.execPath, [serverPath], {
     detached: true,
     stdio: "ignore",
-    env: process.env,
+    windowsHide: true,
+    env,
   }).unref();
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 250));
     const up = await new Promise((resolve) => {
-      const ws = new WebSocket(CTL_URL);
+      const ws = new WebSocket(url);
       ws.once("open", () => { ws.close(); resolve(true); });
       ws.once("error", () => resolve(false));
     });
@@ -409,14 +431,14 @@ const EXT_RETRY_DELAYS_MS =
     ? []
     : [1500, 4000, 10000, 20000];
 
-async function callWithAutostart(ctl, name, args, timeout, autostart) {
+async function callWithAutostart(ctl, name, args, timeout, autostart, workDir = "") {
   let res;
   try {
     res = await ctl.call(name, args, timeout);
   } catch (e) {
     const refused = /ECONNREFUSED|ctl disconnected/.test(String(e && e.message));
     if (!refused || !autostart) throw e;
-    if (!(await autostartDaemon())) {
+    if (!(await autostartDaemon(ctl.port, workDir))) {
       throw new Error(`failed to start the daemon: run node ${path.join("owb-daemon", "src", "server.js")} manually to see the error`);
     }
     res = await ctl.call(name, args, timeout);
@@ -461,11 +483,24 @@ function parseValue(v, key) {
   }
 }
 
-function parseArgv(argv) {
-  // 返回 { positionals, args, cli: {timeout, raw, compact, autostart} }
+function parseArgv(argv, invokedAs = "") {
+  // 返回 { positionals, args, cli: {timeout, raw, compact, autostart, port, portExplicit, camoufox} }
   const positionals = [];
   const args = {};
-  const cli = { timeout: CALL_TIMEOUT_S, raw: false, compact: false, autostart: true, rawArgs: null };
+  const isCfxBin = /(?:^|[-_/\\])cfx$/i.test(invokedAs) || /camoufox/i.test(invokedAs);
+  const envCfx = String(process.env.OWB_BROWSER || "").toLowerCase() === "camoufox";
+  let camoufoxMode = isCfxBin || envCfx;
+  let explicitPort = null;
+  const cli = {
+    timeout: CALL_TIMEOUT_S,
+    raw: false,
+    compact: false,
+    autostart: true,
+    rawArgs: null,
+    port: PORT,
+    portExplicit: false,
+    camoufox: camoufoxMode,
+  };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (!a.startsWith("--")) {
@@ -480,6 +515,16 @@ function parseArgv(argv) {
     }
     switch (key) {
       case "timeout": cli.timeout = Number(val); continue;
+      case "port": explicitPort = Number(val); continue;
+      case "camoufox":
+      case "cfx":
+        camoufoxMode = true;
+        if (val !== undefined && eq < 0 && val !== "true" && val !== "false") {
+          positionals.push(val);
+        } else if (val === "false") {
+          camoufoxMode = false;
+        }
+        continue;
       case "raw": cli.raw = true; if (val !== undefined && eq < 0) { positionals.push(val); } continue;
       case "compact": cli.compact = true; if (val !== undefined && eq < 0) { positionals.push(val); } continue;
       case "no-autostart": cli.autostart = false; if (val !== undefined && eq < 0) { positionals.push(val); } continue;
@@ -491,6 +536,13 @@ function parseArgv(argv) {
     }
     const name = key.replace(/-/g, "_");
     args[name] = parseValue(val, name);
+  }
+  cli.camoufox = camoufoxMode;
+  if (explicitPort !== null && Number.isFinite(explicitPort) && explicitPort > 0) {
+    cli.port = explicitPort;
+    cli.portExplicit = true;
+  } else if (camoufoxMode && !process.env.OWB_PORT) {
+    cli.port = DEFAULT_CAMOUFOX_PORT;
   }
   return { positionals, args, cli };
 }
@@ -993,6 +1045,7 @@ function printHelp(groupName) {
     out.push("");
     out.push("  owb setup              setup walkthrough (run this first)");
     out.push("  owb                    self-check: daemon and extension connection");
+    out.push("  owb camoufox <cmd>     anti-detect Camoufox browser: setup | start | stop | status | profiles | fetch");
     out.push("  owb skill install      install the skill for every detected agent (--to claude,kimi / --project / --dir <path> / --link)");
     out.push("  owb skill print        print SKILL.md to stdout (for agents that have no skills directory)");
     out.push("  owb update check       check npm for a newer version (prints the upgrade steps)");
@@ -1020,34 +1073,45 @@ function printHelp(groupName) {
       out.push(`  [${gname}] ${[...new Set(names)].join(mixed ? " / " : " ")}`);
     }
     out.push("");
-    out.push("Common flags: --tab <id> --timeout <s> --out <file> --raw --compact --no-autostart --args '<json>'");
+    out.push("Common flags: --cfx (--camoufox) --port <n> --tab <id> --timeout <s> --out <file> --raw --compact --no-autostart --args '<json>'");
   }
   process.stdout.write(out.join("\n") + "\n");
 }
 
-async function doctor(ctl, autostart) {
+async function doctor(ctl, autostart, workDir = "") {
   let daemonRes;
   try {
-    daemonRes = await callWithAutostart(ctl, "daemon.status", {}, 10, autostart);
+    daemonRes = await callWithAutostart(ctl, "daemon.status", {}, 10, autostart, workDir);
   } catch (e) {
-    process.stdout.write(`✗ daemon unreachable (${CTL_URL}): ${e.message}\n`);
+    process.stdout.write(`✗ daemon unreachable (${ctl.url}): ${e.message}\n`);
     process.exitCode = 1;
     return;
   }
   const d = (daemonRes.ok && daemonRes.data) || {};
-  process.stdout.write(`✓ daemon ${CTL_URL}${d.mode ? ` (${d.mode} mode)` : ""}\n`);
+  process.stdout.write(`✓ daemon ${ctl.url}${d.mode ? ` (${d.mode} mode)` : ""}\n`);
   const extRes = await ctl.call("status", {}, 15).catch(() => null);
   if (extRes && extRes.ok) {
-    const tabs = (extRes.data && extRes.data.tabs) || [];
-    process.stdout.write(`✓ extension connected, attached tabs: ${tabs.length}\n`);
-    process.stdout.write(`Next: owb open <url> -> owb page -> owb click @eN\n`);
+    const info = extRes.data || {};
+    const tabs = info.tabs || info.attachedTabs || [];
+    if (info.driver === "camoufox") {
+      process.stdout.write(`✓ camoufox connected (profile: ${info.profile || "ephemeral"}), open tabs: ${tabs.length}\n`);
+      process.stdout.write(`Next: owb --cfx open <url> -> owb --cfx page -> owb --cfx click @eN\n`);
+    } else {
+      process.stdout.write(`✓ extension connected, attached tabs: ${tabs.length}\n`);
+      process.stdout.write(`Next: owb open <url> -> owb page -> owb click @eN\n`);
+    }
   } else {
     const msg = extRes && extRes.error ? extRes.error.message : "not connected";
-    process.stdout.write(`✗ extension not connected (${msg})\n`);
-    process.stdout.write(
-      "  Check: is owb-extension/ loaded in the browser (chrome://extensions, Developer mode)?\n" +
-      "  Click the extension icon in the toolbar to see its status, and Reconnect if needed.\n",
-    );
+    if (ctl.port === DEFAULT_CAMOUFOX_PORT) {
+      process.stdout.write(`✗ camoufox not connected (${msg})\n`);
+      process.stdout.write("  Run: owb camoufox start --profile default\n");
+    } else {
+      process.stdout.write(`✗ extension not connected (${msg})\n`);
+      process.stdout.write(
+        "  Check: is owb-extension/ loaded in the browser (chrome://extensions, Developer mode)?\n" +
+        "  Click the extension icon in the toolbar to see its status, and Reconnect if needed.\n",
+      );
+    }
   }
 }
 
@@ -1158,9 +1222,9 @@ function tokenizeStep(line) {
 }
 
 // CLI 本地命令做不了 seq 步骤（不进 ctl，也没有一步一结果的语义）
-const SEQ_FORBIDDEN = new Set(["seq", "help", "skill", "update", "setup"]);
+const SEQ_FORBIDDEN = new Set(["seq", "help", "skill", "update", "setup", "camoufox"]);
 
-async function cmdSeq(ctl, stepSources, topArgs, cli) {
+async function cmdSeq(ctl, stepSources, topArgs, cli, workDir = "") {
   const steps = stepSources.map(String);
   if (topArgs.file != null) {
     let raw;
@@ -1214,7 +1278,7 @@ async function cmdSeq(ctl, stepSources, topArgs, cli) {
       if (topArgs.tabId != null && inv.callArgs.tabId == null) {
         inv.callArgs.tabId = topArgs.tabId; // 顶层 --tab 作为各步默认
       }
-      const res = await callWithAutostart(ctl, inv.ctlName, inv.callArgs, inv.timeout, cli.autostart);
+      const res = await callWithAutostart(ctl, inv.ctlName, inv.callArgs, inv.timeout, cli.autostart, workDir);
       if (res.ok) {
         ok++;
         line.ok = true;
@@ -1259,10 +1323,18 @@ async function cmdSeq(ctl, stepSources, topArgs, cli) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  const { positionals, args, cli } = parseArgv(argv);
+  const invokedAs = path.basename(process.argv[1] || "");
+  const { positionals, args, cli } = parseArgv(argv, invokedAs);
 
   if (positionals[0] === "help" || args.help === true) {
     printHelp(positionals[1]);
+    return;
+  }
+  if (positionals[0] === "camoufox") {
+    await cmdCamoufox(positionals[1], args, cli, {
+      createCtl: (p) => new CtlClient(p),
+      ensureDaemon: (p, wd) => autostartDaemon(p, wd),
+    });
     return;
   }
   // skill 安装是纯本地文件操作，不连 ctl
@@ -1296,10 +1368,11 @@ async function main() {
     return;
   }
 
-  const ctl = new CtlClient();
+  const workDir = cli.camoufox ? camoufoxWorkDir(cli.port) : "";
+  const ctl = new CtlClient(cli.port);
   try {
     if (positionals.length === 0) {
-      await doctor(ctl, cli.autostart);
+      await doctor(ctl, cli.autostart, workDir);
       return;
     }
     if (positionals[0] === "setup") {
@@ -1307,12 +1380,12 @@ async function main() {
       return;
     }
     if (positionals[0] === "seq") {
-      await cmdSeq(ctl, positionals.slice(1), args, cli);
+      await cmdSeq(ctl, positionals.slice(1), args, cli, workDir);
       return;
     }
 
     const { ctlName, callArgs, timeout } = resolveInvocation(positionals, args, cli);
-    const res = await callWithAutostart(ctl, ctlName, callArgs, timeout, cli.autostart);
+    const res = await callWithAutostart(ctl, ctlName, callArgs, timeout, cli.autostart, workDir);
     if (cli.raw) {
       process.stdout.write(JSON.stringify(res, null, cli.compact ? 0 : 2) + "\n");
       if (!res.ok) process.exitCode = 1;

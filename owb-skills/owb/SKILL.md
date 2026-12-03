@@ -26,6 +26,7 @@ This file is the trunk; **five reference files live in `references/`, read on de
 | `references/debugging.md` | Debugging and reverse-engineering: capture, HAR processing, hooks, breakpoints, script patching, offline signature verification |
 | `references/field-notes.md` | Long-tail oddities seen in the field (the "Reality check" table below is the symptom index — come here once a symptom matches) |
 | `references/relay.md` | The user asks about remote-controlling their browser, or `daemon-status` reports relay mode |
+| `references/camoufox.md` | Anti-detect multi-persona browsing via Camoufox (`owb camoufox start`, `owb --cfx` / `owb-cfx`) |
 
 **For anything not documented here**: this file cannot cover all 80 commands.
 `owb help` lists all 16 groups, `owb help <group>` expands one, and

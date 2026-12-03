@@ -13,3 +13,9 @@ work/
 
 # 文档不入库
 docs/
+
+# Python / Camoufox runtime caches
+__pycache__/
+*.py[cod]
+.venv/
+work-*/

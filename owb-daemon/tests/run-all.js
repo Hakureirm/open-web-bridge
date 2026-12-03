@@ -22,8 +22,8 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "../..");
 const DAEMON_DIR = path.resolve(__dirname, "..");
 
-// 需要真 Chrome / curl-impersonate 二进制，不进无头总入口
-const NEEDS_EXTERNAL = new Set(["e2e_browser_test.js", "verify_replay_test.js"]);
+// 需要真 Chrome / Camoufox / curl-impersonate 二进制，不进无头总入口
+const NEEDS_EXTERNAL = new Set(["e2e_browser_test.js", "e2e_camoufox_test.js", "verify_replay_test.js"]);
 
 // 语法闸门。background.js 是 6000+ 行、内嵌十几个模板字面量页面表达式的单文件，
 // 一个反斜杠写错不会有编译期报错，只会在浏览器里静默行为异常，或者整个 SW 起不来
@@ -40,6 +40,7 @@ const SYNTAX_GATES = [
   "owb-extension/har/stats.js",
   "owb-daemon/src/server.js",
   "owb-daemon/src/cli.js",
+  "owb-daemon/src/camoufox.js",
   "owb-daemon/src/evidence.js",
 ];
 

@@ -65,6 +65,11 @@ owb                        # 自检 —— 两个 ✓ 就绪
 - **中转模式**（可选）——daemon 与扩展都拨出到一个公网中转（Cloudflare Workers +
   Durable Objects，按 token 配对），让**远程** agent 经公网控制你的浏览器，
   不暴露本机任何端口。默认关闭，开启不影响本地模式。[跳到配置 ↓](#中转模式远程控制可选)
+- **Camoufox 反检测双擎模式**（本仓库内置）——通过 [Camoufox](https://github.com/daijro/camoufox)
+  原生 C++ 级 Juggler 隔离通道直连 `owb-daemon`（默认独立端口 `43918` / `owb-cfx`，与 `43917`
+  上的日常 Chrome OWB 并行零冲突），实现 **零 DOM 属性污染（无 `data-owb-ref`）、零 `window` 全局变量泄漏**、
+  Persona 持久化指纹仓、家宽 SOCKS5 + GeoIP 自动对齐，并内置 **macOS**、**Linux (`x86_64`/`arm64` 自动 Xvfb)**
+  与 **Windows (`x86_64`)** 跨平台安装脚本。详见 [`owb-camoufox/README.md`](owb-camoufox/README.md)。
 
 ## 能干什么
 
