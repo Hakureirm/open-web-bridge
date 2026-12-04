@@ -91,6 +91,12 @@ export async function stopPid(pid) {
       stdio: "ignore",
       windowsHide: true,
     });
+    for (let i = 0; i < 15; i++) {
+      if (!isPidAlive(pid)) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    // Give Windows a brief moment to release Firefox SQLite profile handles.
+    await new Promise((r) => setTimeout(r, 250));
     return true;
   }
   try {
@@ -233,8 +239,19 @@ export async function cmdCamoufox(sub, args, cli, { createCtl, ensureDaemon }) {
       : path.join(REPO_ROOT, "scripts", "install-camoufox.sh");
     const cmd = isWin ? "powershell" : "bash";
     const cmdArgs = isWin
-      ? ["-ExecutionPolicy", "ByPass", "-File", script, ...(args.mirror ? ["-Mirror", String(args.mirror)] : [])]
-      : [script, ...(args.mirror ? ["--mirror", String(args.mirror)] : [])];
+      ? [
+          "-ExecutionPolicy",
+          "ByPass",
+          "-File",
+          script,
+          ...(args.mirror ? ["-Mirror", String(args.mirror)] : []),
+          ...(args.proxy ? ["-Proxy", String(args.proxy)] : []),
+        ]
+      : [
+          script,
+          ...(args.mirror ? ["--mirror", String(args.mirror)] : []),
+          ...(args.proxy ? ["--proxy", String(args.proxy)] : []),
+        ];
     const res = spawnSync(cmd, cmdArgs, { stdio: "inherit", windowsHide: true });
     if (res.status !== 0) process.exitCode = res.status || 1;
     return;
@@ -249,6 +266,7 @@ export async function cmdCamoufox(sub, args, cli, { createCtl, ensureDaemon }) {
     }
     const fetchArgs = [...py.prefixArgs, INSTALLER_PY];
     if (args.mirror) fetchArgs.push("--mirror", String(args.mirror));
+    if (args.proxy) fetchArgs.push("--proxy", String(args.proxy));
     if (args.skip_geoip) fetchArgs.push("--skip-geoip");
     const res = spawnSync(py.cmd, fetchArgs, { stdio: "inherit", windowsHide: true });
     if (res.status !== 0) process.exitCode = res.status || 1;
@@ -326,7 +344,7 @@ export async function cmdCamoufox(sub, args, cli, { createCtl, ensureDaemon }) {
       detached: true,
       stdio: ["ignore", logFd, logFd],
       windowsHide: true,
-      env: { ...process.env, PYTHONUNBUFFERED: "1" },
+      env: { ...process.env, PYTHONUNBUFFERED: "1", PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" },
     });
     child.unref();
     fs.closeSync(logFd);

@@ -13,17 +13,32 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from typing import Optional
+
+
+def _ensure_utf8_stdio() -> None:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
 
 
 def _patch_mirror(mirror: str) -> None:
     mirror = mirror.rstrip("/") + "/"
+    import requests
     import camoufox.pkgman as pkgman
 
     orig_webdl = pkgman.webdl
+    orig_requests_get = requests.get
+
+    def _should_mirror(url: str) -> bool:
+        return isinstance(url, str) and url.startswith("https://github.com/") and not url.startswith(mirror)
 
     def mirrored_webdl(url: str, *args, **kwargs):
-        if url.startswith("https://github.com/") and not url.startswith(mirror):
+        if _should_mirror(url):
             mirrored = mirror + url
             print(f"[owb-camoufox] using mirror: {mirrored}", flush=True)
             try:
@@ -32,7 +47,33 @@ def _patch_mirror(mirror: str) -> None:
                 print(f"[owb-camoufox] mirror failed ({exc}), falling back to direct GitHub...", flush=True)
         return orig_webdl(url, *args, **kwargs)
 
+    def mirrored_requests_get(url: str, *args, **kwargs):
+        # Covers camoufox.pkgman.release_interface() fetching manifest.json directly via requests.get
+        if _should_mirror(url):
+            mirrored = mirror + url
+            last_exc: Optional[Exception] = None
+            for attempt in range(2):
+                try:
+                    resp = orig_requests_get(mirrored, *args, **kwargs)
+                    if resp.status_code < 400:
+                        return resp
+                except Exception as exc:
+                    last_exc = exc
+                    time.sleep(0.8 * (attempt + 1))
+            if last_exc:
+                print(f"[owb-camoufox] manifest mirror retry fell back to direct ({last_exc})", flush=True)
+        last_exc = None
+        for attempt in range(3):
+            try:
+                return orig_requests_get(url, *args, **kwargs)
+            except Exception as exc:
+                last_exc = exc
+                time.sleep(1.0 * (attempt + 1))
+        assert last_exc is not None
+        raise last_exc
+
     pkgman.webdl = mirrored_webdl
+    pkgman.requests.get = mirrored_requests_get
     try:
         import camoufox.multiversion as mv
         if hasattr(mv, "webdl"):
@@ -45,17 +86,35 @@ def _patch_mirror(mirror: str) -> None:
             geo.webdl = mirrored_webdl
     except Exception:
         pass
+    try:
+        import camoufox.fpgen_model as fpmod
+        if hasattr(fpmod, "webdl"):
+            fpmod.webdl = mirrored_webdl
+    except Exception:
+        pass
 
 
 def main() -> int:
+    _ensure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Fetch Camoufox browser binary and GeoIP database.")
     parser.add_argument(
         "--mirror",
         default=os.environ.get("OWB_GITHUB_MIRROR", ""),
         help="Optional GitHub release mirror prefix (e.g. https://gh-proxy.com/)",
     )
+    parser.add_argument(
+        "--proxy",
+        default=os.environ.get("OWB_INSTALL_PROXY", ""),
+        help="Optional HTTP/SOCKS5 proxy URL for downloading Camoufox/GeoIP/fpgen (e.g. socks5h://127.0.0.1:2080)",
+    )
     parser.add_argument("--skip-geoip", action="store_true", help="Skip GeoIP database download")
     args = parser.parse_args()
+
+    if args.proxy:
+        os.environ["HTTP_PROXY"] = args.proxy
+        os.environ["HTTPS_PROXY"] = args.proxy
+        os.environ["ALL_PROXY"] = args.proxy
+        print(f"[owb-camoufox] using proxy: {args.proxy}", flush=True)
 
     if args.mirror:
         _patch_mirror(args.mirror)
@@ -71,6 +130,13 @@ def main() -> int:
         fetcher = CamoufoxFetcher()
         fetcher.install()
         print(f"[owb-camoufox] Installed Camoufox: {installed_verstr()}", flush=True)
+
+    try:
+        from camoufox.fpgen_model import ensure_fpgen_model
+        print("[owb-camoufox] Ensuring fpgen fingerprint model is installed...", flush=True)
+        ensure_fpgen_model()
+    except Exception as exc:
+        print(f"[owb-camoufox] Warning: fpgen model prefetch skipped/failed: {exc}", file=sys.stderr)
 
     if not args.skip_geoip:
         try:

@@ -168,7 +168,7 @@ try {
 } finally {
   await owb(["camoufox", "stop", "--all", "true"]);
   server.close();
-  fs.rmSync(tmpHome, { recursive: true, force: true });
+  fs.rmSync(tmpHome, { recursive: true, force: true, maxRetries: 10, retryDelay: 250 });
 }
 
 process.exit(summarize());

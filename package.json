@@ -61,6 +61,7 @@
     "test:browser": "node owb-daemon/tests/e2e_browser_test.js",
     "test:camoufox": "node owb-daemon/tests/e2e_camoufox_test.js",
     "test:replay": "node owb-daemon/tests/verify_replay_test.js",
+    "build:release": "node scripts/build-release.mjs --all",
     "test:relay": "node owb-relay/test/relay_test.mjs",
     "version": "node scripts/sync-version.mjs && git add owb-extension/manifest.json",
     "prepublishOnly": "npm test"
