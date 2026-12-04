@@ -416,7 +416,12 @@ class CamoufoxOwbBridge:
 
             if self.args.start_url:
                 mt = self._resolve_tab({})
-                await mt.page.goto(self.args.start_url, wait_until="domcontentloaded", timeout=30000)
+                try:
+                    await mt.page.goto(self.args.start_url, wait_until="domcontentloaded", timeout=30000)
+                except Exception as exc:
+                    # A profile that restores its last session is still loading its own first page, which
+                    # interrupts this navigation; the browser is usable either way.
+                    print(f"[owb-camoufox] start page {self.args.start_url} not opened: {exc}", file=sys.stderr, flush=True)
 
             await self._ws_loop()
         finally:
