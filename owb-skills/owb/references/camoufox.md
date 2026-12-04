@@ -19,6 +19,19 @@ owb camoufox profiles
 owb camoufox stop
 ```
 
+## Declarative Seat Config (Drop-In Default Browser Replacement)
+
+To replace Chrome on the default `owb` port (`43917`) across Windows or Linux seats (so all existing `owb open / page / click` calls drive Camoufox without `--cfx`), use a reusable `seat.json` config:
+
+```bash
+owb camoufox init-config --out ./seat.json --profile emily --replace-default true --proxy socks5://127.0.0.1:2080
+owb camoufox ensure --config ./seat.json
+owb camoufox health --config ./seat.json --verify-stealth true
+owb camoufox down --config ./seat.json
+```
+
+See `deploy/seat/README.md` for turnkey Windows (`C:\psh\seat\session.ps1`) and Linux (`systemd` + `Xvfb`) installers and `browser-use` migration templates.
+
 ## Driving Camoufox Tabs
 
 Add `--cfx` (or invoke `owb-cfx`) on any standard `owb` command:

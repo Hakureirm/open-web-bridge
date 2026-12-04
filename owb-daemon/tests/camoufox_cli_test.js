@@ -82,6 +82,51 @@ const { check, summarize } = makeChecker();
       stRes.status === 0 && stJson.port === 44998 && stJson.connected === false,
       stRes.stdout,
     );
+
+    // Declarative seat config: init-config -> status/health via --config
+    const cfgPath = path.join(tmpHome, "custom-seat.json");
+    const initRes = spawnSync(
+      process.execPath,
+      [
+        CLI_PATH,
+        "camoufox",
+        "init-config",
+        "--out",
+        cfgPath,
+        "--profile",
+        "mkt-03-emily",
+        "--port",
+        "44997",
+        "--proxy",
+        "socks5://127.0.0.1:2080",
+        "--data-dir",
+        tmpHome,
+      ],
+      { env: { ...process.env, OWB_CAMOUFOX_HOME: tmpHome }, encoding: "utf8" },
+    );
+    const initJson = JSON.parse(initRes.stdout || "{}");
+    check(
+      "camoufox init-config writes valid declarative seat.json to exact --out path",
+      initRes.status === 0 &&
+        fs.existsSync(cfgPath) &&
+        initJson.configPath === cfgPath &&
+        initJson.config &&
+        initJson.config.port === 44997 &&
+        initJson.config.profile === "mkt-03-emily" &&
+        initJson.config.geoip === true,
+      initRes.stdout || initRes.stderr,
+    );
+
+    const hlRes = spawnSync(process.execPath, [CLI_PATH, "camoufox", "health", "--config", cfgPath], {
+      env: { ...process.env, OWB_CAMOUFOX_HOME: tmpHome },
+      encoding: "utf8",
+    });
+    const hlJson = JSON.parse(hlRes.stdout || "{}");
+    check(
+      "camoufox health reads --config port/profile and exits 1 when disconnected",
+      hlRes.status === 1 && hlJson.ok === false && hlJson.port === 44997 && hlJson.expectedProfile === "mkt-03-emily",
+      hlRes.stdout || hlRes.stderr,
+    );
   } finally {
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }

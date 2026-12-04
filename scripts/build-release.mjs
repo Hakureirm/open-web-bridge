@@ -75,6 +75,7 @@ function buildTarget(target) {
     "owb-camoufox",
     "owb-extension",
     "owb-skills",
+    "deploy",
     "scripts",
     "node_modules",
   ];

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "profile": "mkt-03-emily",
+  "port": 43917,
+  "dataDir": "C:\\psh\\camoufox-data",
+  "os": "windows",
+  "headless": false,
+  "locale": "en-US",
+  "window": "1440x900",
+  "proxy": "socks5://127.0.0.1:2080",
+  "geoip": true,
+  "humanize": true,
+  "humanizeMax": 1.6,
+  "blockWebrtc": false,
+  "startUrl": "about:blank",
+  "installMirror": "https://gh-proxy.com/",
+  "installProxy": ""
+}

@@ -471,6 +471,8 @@ const STRING_PARAMS = new Set([
   "name", "title", "filename", "path", "keys", "reason", "label",
   "condition", "mode", "format", "sort_by", "impersonate", "url",
   "source", "signer_code", "trigger", "patch_type", "position",
+  "profile", "config", "data_dir", "mirror", "proxy", "install_proxy",
+  "locale", "window", "start_url",
 ]);
 
 function parseValue(v, key) {
@@ -1094,8 +1096,9 @@ async function doctor(ctl, autostart, workDir = "") {
     const info = extRes.data || {};
     const tabs = info.tabs || info.attachedTabs || [];
     if (info.driver === "camoufox") {
+      const nextCmd = ctl.port === 43917 ? "owb" : "owb --cfx";
       process.stdout.write(`✓ camoufox connected (profile: ${info.profile || "ephemeral"}), open tabs: ${tabs.length}\n`);
-      process.stdout.write(`Next: owb --cfx open <url> -> owb --cfx page -> owb --cfx click @eN\n`);
+      process.stdout.write(`Next: ${nextCmd} open <url> -> ${nextCmd} page -> ${nextCmd} click @eN\n`);
     } else {
       process.stdout.write(`✓ extension connected, attached tabs: ${tabs.length}\n`);
       process.stdout.write(`Next: owb open <url> -> owb page -> owb click @eN\n`);

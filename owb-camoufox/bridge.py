@@ -308,7 +308,9 @@ class CamoufoxOwbBridge:
         if proxy_dict:
             kwargs["proxy"] = proxy_dict
         if self.args.geoip:
-            kwargs["geoip"] = self.args.geoip if self.args.geoip not in ("true", "1", "yes") else True
+            low_geo = str(self.args.geoip).strip().lower()
+            if low_geo not in ("", "false", "0", "no", "off", "none"):
+                kwargs["geoip"] = True if low_geo in ("true", "1", "yes", "on") else str(self.args.geoip).strip()
         if self.args.locale:
             kwargs["locale"] = self.args.locale
         if self.args.block_webrtc:

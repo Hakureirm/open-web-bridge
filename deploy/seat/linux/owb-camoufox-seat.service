@@ -1,0 +1,15 @@
+[Unit]
+Description=Open Web Bridge Camoufox Stealth Seat Watchdog
+After=network-online.target
+
+[Service]
+Type=simple
+Environment="PATH=__HOME__/.local/bin:/usr/local/bin:/usr/bin:/bin"
+Environment="PYTHONUTF8=1"
+ExecStart=/bin/bash -c 'while true; do __OWB_BIN__ camoufox ensure --config __SEAT_CONFIG__ --compact true || true; sleep 15; done'
+ExecStop=__OWB_BIN__ camoufox stop --config __SEAT_CONFIG__ --stop-daemon true
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
