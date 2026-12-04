@@ -166,6 +166,8 @@ class CamoufoxOwbBridge:
         self.ws: Optional[ Any ] = None
         self.hello_acked = False
         self.stop_event = asyncio.Event()
+        # Non-zero once the daemon refuses this bridge for good; main() exits with it.
+        self.exit_code = 0
 
         self.context: Any = None
         self.browser_cm: Any = None
@@ -414,7 +416,12 @@ class CamoufoxOwbBridge:
 
             if self.args.start_url:
                 mt = self._resolve_tab({})
-                await mt.page.goto(self.args.start_url, wait_until="domcontentloaded", timeout=30000)
+                try:
+                    await mt.page.goto(self.args.start_url, wait_until="domcontentloaded", timeout=30000)
+                except Exception as exc:
+                    # A profile that restores its last session is still loading its own first page, which
+                    # interrupts this navigation; the browser is usable either way.
+                    print(f"[owb-camoufox] start page {self.args.start_url} not opened: {exc}", file=sys.stderr, flush=True)
 
             await self._ws_loop()
         finally:
@@ -471,10 +478,15 @@ class CamoufoxOwbBridge:
                                 await self._send_hello()
                             continue
                         asyncio.create_task(self._handle_message(msg))
+                    if self._refused(getattr(ws, "close_code", None), getattr(ws, "close_reason", None)):
+                        break
             except asyncio.CancelledError:
                 break
             except Exception as exc:
                 if self.stop_event.is_set():
+                    break
+                rcvd = getattr(exc, "rcvd", None)
+                if rcvd is not None and self._refused(rcvd.code, rcvd.reason):
                     break
                 print(f"[owb-camoufox] ws disconnected ({exc}); reconnecting in {backoff:.1f}s...", file=sys.stderr, flush=True)
             finally:
@@ -486,11 +498,32 @@ class CamoufoxOwbBridge:
             except asyncio.TimeoutError:
                 backoff = min(backoff * 2.0, 15.0)
 
+    def _refused(self, code: Optional[int], reason: Optional[str]) -> bool:
+        """Stop for good when the daemon refuses the hello (close 4400).
+
+        Reconnecting cannot succeed: the daemon on this port does not accept Camoufox bridges.
+        A daemon older than the Camoufox edition only accepts the Chrome extension's client id.
+        """
+        if code != 4400:
+            return False
+        print(
+            f"[owb-camoufox] owb-daemon on port {self.port} refused this bridge ({reason or 'no reason'}). "
+            "It is not a Camoufox-capable owb-daemon: stop it, or start Camoufox on another port.",
+            file=sys.stderr,
+            flush=True,
+        )
+        self.exit_code = 3
+        self.stop_event.set()
+        return True
+
     async def _send_hello(self) -> None:
         await self._send({
             "type": "hello",
             "payload": {
-                "client": "open-web-bridge-extension",
+                # Distinct from the Chrome extension's "open-web-bridge-extension": a daemon that
+                # predates Camoufox support refuses this bridge instead of replacing the
+                # extension that is connected to it.
+                "client": "open-web-bridge-camoufox",
                 "driver": "camoufox",
                 "profile": self.profile_name or "ephemeral",
                 "version": BRIDGE_VERSION,
@@ -1573,7 +1606,7 @@ def main() -> int:
         asyncio.run(bridge.start())
     except KeyboardInterrupt:
         pass
-    return 0
+    return bridge.exit_code
 
 
 if __name__ == "__main__":

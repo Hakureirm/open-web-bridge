@@ -194,6 +194,19 @@ async function main() {
       { type: "hello", payload: { extensionVersion: "9.9.9" } });
     check("异族扩展误连拒绝", code === 4400, `code=${code}`);
 
+    // 1c. Camoufox 桥自报 open-web-bridge-camoufox，daemon 接受（旧版 daemon 只认 Chrome 扩展，会拒绝它而不是顶替扩展）
+    {
+      const cfx = new WebSocket(`ws://${HOST}:${port}/ws`);
+      cfx.on("error", () => {});
+      await onceOpen(cfx);
+      cfx.send(jstr({ type: "hello", payload: { client: "open-web-bridge-camoufox", driver: "camoufox", version: "0.0.0" } }));
+      const ack = await recvJson(cfx).catch((e) => ({ type: "error", message: String(e) }));
+      check("Camoufox 桥 hello 握手", ack.type === "hello_ack", jstr(ack));
+      const closed = new Promise((r) => cfx.once("close", r));
+      cfx.close();
+      await closed;
+    }
+
     // 2. http Origin 被拒（防 DNS rebinding）
     code = await connectExpectClose(`ws://${HOST}:${port}/ws`, null,
       { headers: { Origin: "https://evil.example.com" } });
