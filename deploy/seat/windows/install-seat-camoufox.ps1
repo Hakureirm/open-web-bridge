@@ -120,10 +120,24 @@ if ($ReplaceSession) {
 }
 
 if (-not $SkipVerify) {
-  Write-Host "==> [6/6] Verifying stealth boot & health on port $Port (headless probe)..."
-  Invoke-Checked "camoufox ensure" { & node $cliJs camoufox ensure --config $ConfigPath --headless true }
-  Invoke-Checked "camoufox health" { & node $cliJs camoufox health --config $ConfigPath --verify-stealth true }
-  & node $cliJs camoufox stop --config $ConfigPath --stop-daemon true | Out-Null
+  # The probe runs on a free scratch port with a throwaway profile: the browser and owb-daemon that
+  # serve the seat port (Chrome and its extension before the switch) are never contacted or stopped,
+  # and the seat profile is never opened headless.
+  $probePort = [int](& node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+  $probeProfile = "owb-install-probe-$(Get-Date -Format yyyyMMddHHmmss)"
+  Write-Host "==> [6/6] Verifying stealth boot & health on scratch port $probePort (headless probe, throwaway profile)..."
+  try {
+    Invoke-Checked "camoufox ensure" { & node $cliJs --port $probePort camoufox ensure --config $ConfigPath --profile $probeProfile --headless true }
+    Invoke-Checked "camoufox health" { & node $cliJs --port $probePort camoufox health --config $ConfigPath --profile $probeProfile --verify-stealth true }
+  } finally {
+    & node $cliJs --port $probePort camoufox stop --config $ConfigPath --stop-daemon true | Out-Null
+    foreach ($leftover in @((Join-Path $DataDir "profiles\$probeProfile"), (Join-Path $DataDir "work-$probePort"))) {
+      for ($i = 0; $i -lt 10 -and (Test-Path $leftover); $i++) {
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $leftover
+        if (Test-Path $leftover) { Start-Sleep -Seconds 1 }
+      }
+    }
+  }
 }
 
 Write-Host ""
