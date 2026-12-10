@@ -109,15 +109,25 @@ if [[ "$INSTALL_SYSTEMD" == "true" ]]; then
   systemctl --user daemon-reload || true
   systemctl --user enable --now owb-camoufox-seat.service || true
   echo "    Installed systemd user service: $UNIT_DIR/owb-camoufox-seat.service"
+  echo "    NOTE: the service starts Camoufox on port $PORT now; stop any other browser or owb-daemon on that port first."
 fi
 
 if [[ "$SKIP_VERIFY" != "true" ]]; then
-  echo "==> [6/6] Verifying stealth boot & health on port $PORT..."
-  "$HOME/.local/bin/owb" camoufox ensure --config "$CONFIG_PATH"
-  "$HOME/.local/bin/owb" camoufox health --config "$CONFIG_PATH" --verify-stealth true
-  if [[ "$INSTALL_SYSTEMD" != "true" ]]; then
-    "$HOME/.local/bin/owb" camoufox stop --config "$CONFIG_PATH" --stop-daemon true >/dev/null
-  fi
+  # The probe runs on a free scratch port with a throwaway profile: the browser and owb-daemon that
+  # serve the seat port (Chromium and its extension before the switch, or the systemd service) are
+  # never contacted or stopped, and the seat profile is never opened by the probe.
+  PROBE_PORT=$(node -e "const s=require('net').createServer();s.listen(0,'127.0.0.1',()=>{console.log(s.address().port);s.close()})")
+  PROBE_PROFILE="owb-install-probe-$(date +%Y%m%d%H%M%S)"
+  probe_cleanup() {
+    "$HOME/.local/bin/owb" --port "$PROBE_PORT" camoufox stop --config "$CONFIG_PATH" --stop-daemon true >/dev/null || true
+    rm -rf "$DATA_DIR/profiles/$PROBE_PROFILE" "$DATA_DIR/work-$PROBE_PORT"
+  }
+  trap probe_cleanup EXIT
+  echo "==> [6/6] Verifying stealth boot & health on scratch port $PROBE_PORT (headless probe, throwaway profile)..."
+  "$HOME/.local/bin/owb" --port "$PROBE_PORT" camoufox ensure --config "$CONFIG_PATH" --profile "$PROBE_PROFILE" --headless true
+  "$HOME/.local/bin/owb" --port "$PROBE_PORT" camoufox health --config "$CONFIG_PATH" --profile "$PROBE_PROFILE" --verify-stealth true
+  probe_cleanup
+  trap - EXIT
 fi
 
 echo ""
