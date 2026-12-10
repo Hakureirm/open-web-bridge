@@ -117,6 +117,34 @@ def resolve_headless_mode(raw: Optional[str]) -> Any:
     raise ValueError(f"Invalid --headless={raw!r} (expected true|false|virtual|virtual-gpu|auto)")
 
 
+def fit_saved_window(user_data_dir: Path, screen: Any) -> Optional[str]:
+    """Start the browser maximized when the window size Firefox saved for this profile (xulstore.json) does not fit
+    the available screen area the profile's preset reports. Firefox restores a saved size as it is, even when it
+    runs past the screen's edges. Returns a note for the log when it changed the saved state, else None."""
+    if not isinstance(screen, dict):
+        return None
+    try:
+        avail_w, avail_h = int(screen.get("availWidth") or 0), int(screen.get("availHeight") or 0)
+    except (TypeError, ValueError):
+        return None
+    store = user_data_dir / "xulstore.json"
+    if avail_w <= 0 or avail_h <= 0 or not store.is_file():
+        return None
+    try:
+        data = json.loads(store.read_text("utf-8"))
+        win = data["chrome://browser/content/browser.xhtml"]["main-window"]
+        if win.get("sizemode") in ("maximized", "fullscreen"):
+            return None
+        width, height = int(win.get("width") or 0), int(win.get("height") or 0)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if width <= avail_w and height <= avail_h:
+        return None
+    win["sizemode"] = "maximized"
+    store.write_text(json.dumps(data, separators=(",", ":")), "utf-8")
+    return f"saved window {width}x{height} does not fit the available screen {avail_w}x{avail_h}; starting maximized"
+
+
 @dataclass
 class ManagedTab:
     tab_id: int
@@ -360,6 +388,18 @@ class CamoufoxOwbBridge:
 
             kwargs["persistent_context"] = True
             kwargs["user_data_dir"] = str(user_data_dir)
+
+            if headless is False and isinstance(preset_dict, dict):
+                note = fit_saved_window(user_data_dir, preset_dict.get("screen"))
+                if note:
+                    print(f"[owb-camoufox] {note}", flush=True)
+
+        # A headful window is the page's real window. With Playwright's default 1280x720 viewport, Juggler sizes the
+        # window around that content whatever the screen: on a 1366x768 preset the window came out 1296x801, taller
+        # than the screen the page reports. With no viewport, pages measure the window as it is. Camoufox sets this
+        # itself only when the identity spoofs window dimensions, which a preset without window values does not.
+        if headless is False and "no_viewport" not in kwargs:
+            kwargs["no_viewport"] = True
 
         return kwargs, profile_dir
 
